@@ -1,7 +1,7 @@
 # OpenFGA for OSC: the official release binary in a small image with bash, plus an
 # entrypoint that migrates the PostgreSQL schema and enables preshared-key auth.
 # Pin the tag to the release being published.
-FROM ghcr.io/openfga/openfga:v1.22.1 AS openfga
+FROM ghcr.io/openfga/openfga:v1.23.1 AS openfga
 
 FROM alpine:3
 RUN apk add --no-cache bash ca-certificates \
