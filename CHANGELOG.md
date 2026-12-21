@@ -7,8 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Try to keep listed changes to a concise bulleted list of simple explanations of changes. Aim for the amount of information needed so that readers can understand where they would look in the codebase to investigate the changes' implementation, or where they would look in the documentation to understand how to make use of the change in practice - better yet, link directly to the docs and provide detailed information there. Only elaborate if doing so is required to avoid breaking changes or experimental features from ruining someone's day.
 
 ## [Unreleased]
+### Added
+- Added an opt-in cache for each store's latest authorization model (`--datastore-latest-authorization-model-cache-ttl`, default `0s` = disabled) to skip a datastore lookup on requests without an `authorization_model_id`. Other nodes may serve the previous latest model for up to the TTL after a model write. See [docs/caching.md](docs/caching.md). [#3483](https://github.com/openfga/openfga/pull/3483)
+- Added additional coverage to the check matrix tests, specifically `and` relations combined with `but not` where the leaf is a TTU, userset, or wildcard. [#3446](https://github.com/openfga/openfga/pull/3446)
+
+### Changed
+- `changelogHorizonOffset` (`--changelog-horizon-offset`, `OPENFGA_CHANGELOG_HORIZON_OFFSET`) now also accepts a duration such as `30s`, allowing sub-minute offsets. A bare integer still means minutes, so existing configurations are unchanged. Integers from flags, environment variables and quoted YAML strings are parsed as decimal, so `0x10` is no longer accepted and `010` now means 10, not 8. Unquoted YAML numbers keep the YAML decoder's interpretation (`010` is still 8). Negative values and durations that are not a whole number of milliseconds are now rejected. [#3474](https://github.com/openfga/openfga/pull/3474)
+  - **Breaking change:** This only applies if you use openfga as a library. `server.WithChangelogHorizonOffset(int)` is now `server.WithChangelogHorizonOffsetDuration(time.Duration)`, `commands.WithReadChangeQueryHorizonOffset(int)` is now `commands.WithReadChangeQueryHorizonOffsetDuration(time.Duration)`, and `Config.ChangelogHorizonOffset` (`int`) is now `Config.ChangelogHorizonOffsetDuration` (`time.Duration`).
+
+### Fixed
+- Fixed requests intermittently failing with `Request Cancelled` when `--shared-iterator-enabled` is set: if the request that started a shared datastore read was cancelled, concurrent requests sharing that read received its cancellation. They now fall back to reading directly. See `pkg/storage/storagewrappers/sharediterator`.
+- Fixed `--shared-iterator-limit` slots leaking when a shared datastore read fails: each failure permanently counted against the limit until restart, eventually causing every read to skip shared iterators. A request whose own deadline expires while waiting on a shared read now reports `Deadline Exceeded` instead of another request's cancellation.
+
+### Security
+- Addressed [GO-2026-7051](https://pkg.go.dev/vuln/GO-2026-7051) by updating `golang.org/x/net` to v0.64.0 and `golang.org/x/term` to v0.48.0, and moved the build toolchain and Docker builder image to Go 1.27.5.
+
+## [1.23.1] - 2026-12-09
+### Fixed
+- Postgres: updated `pgx` to v5.13.0, which fixes: [#3440](https://github.com/openfga/openfga/pull/3440)
+  - Healthy pooled connections being closed when a request is cancelled (since v1.19.0). [issue #3339](https://github.com/openfga/openfga/issues/3339)
+  - Rotated client certificates (`sslcert`/`sslkey`) not being used until restart. [issue #3428](https://github.com/openfga/openfga/issues/3428)
+
+## [1.23.0] - 2026-11-20
+### Added
+- Added a typed query AST and a `Querier` interface so backends can run queries as structured statements instead of hand-built SQL. This lays the groundwork for future SQL optimizations. [#3316](https://github.com/openfga/openfga/pull/3316)
+  - **Breaking change:** This only applies if you use openfga as a library **and** implement a custom `RelationshipTupleReader`. The interface now has a `Querier` method which must be implemented (see `pkg/storage/adapter`). Returning `nil` is safe (especially for non-SQL datastores) but skips future SQL optimizations.
+- Implemented the `Querier` interface for SQLite. [#3322](https://github.com/openfga/openfga/pull/3322)
+
+### Changed
+- Moved the CEL dependency from `github.com/google/cel-go` to its new module path `cel.dev/cel-go` (v0.33.2), as the upstream project has relocated to `github.com/cel-expr/cel-go`. Condition compilation errors no longer end with ` (in container '')`. [#3391](https://github.com/openfga/openfga/pull/3391)
+- Various dependency updates. **Breaking (HTTP API):** grpc-gateway v2.33.0 no longer forwards `Grpc-Metadata-*` request headers to gRPC metadata, and rejects malformed query parameters (e.g. non-decimal float spellings, `field[key]` on non-map fields) that were previously accepted. [#3363](https://github.com/openfga/openfga/pull/3363)
+- PostgreSQL: `FindLatestAuthorizationModel` reads only the rows of the store's latest model instead of every model version, so Check and other requests without `authorization_model_id` no longer slow down as the model history grows. [#3377](https://github.com/openfga/openfga/pull/3377)
+
 ### Fixed
 - Improved error handling in graph evaluation and iterator processing.
+- Fixed `--request-timeout` not reaching Check, which always used the 3s default for the planner's penalty when a strategy errors. Setting it to a non-default value now changes Check's behavior. `server.WithRequestTimeout` now ignores values <= 0 and keeps the default. [#3400](https://github.com/openfga/openfga/pull/3400)
+
+### Security
+- Fixed known vulnerabilities in the `openfga/openfga` Docker image by updating Go to 1.27.4, `golang.org/x/net` to v0.62.0, and the bundled `grpc_health_probe` to v0.4.62. [#3405](https://github.com/openfga/openfga/pull/3405)
 
 ## [1.22.1] - 2026-10-27
 ### Changed
@@ -1769,7 +1805,9 @@ Re-release of `v0.3.5` because the go module proxy cached a prior commit of the 
 - Memory storage adapter implementation
 - Early support for preshared key or OIDC authentication methods
 
-[Unreleased]: https://github.com/openfga/openfga/compare/v1.22.1...HEAD
+[Unreleased]: https://github.com/openfga/openfga/compare/v1.23.1...HEAD
+[1.23.1]: https://github.com/openfga/openfga/compare/v1.23.0...v1.23.1
+[1.23.0]: https://github.com/openfga/openfga/compare/v1.22.1...v1.23.0
 [1.22.1]: https://github.com/openfga/openfga/compare/v1.22.0...v1.22.1
 [1.22.0]: https://github.com/openfga/openfga/compare/v1.21.0...v1.22.0
 [1.21.0]: https://github.com/openfga/openfga/compare/v1.20.0...v1.21.0
